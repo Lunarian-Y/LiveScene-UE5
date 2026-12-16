@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "scene_name": "",
+  "engine_version": "",
+  "blender_version": "",
+  "coordinate_contract": {
+    "blender_units": "meters",
+    "ue_units": "centimeters",
+    "scale_factor": 100.0,
+    "hero_forward_blender": "-Y",
+    "normal_format_ue": "DirectX (Y-)"
+  },
+  "home_camera": {
+    "location_cm": [0.0, 0.0, 170.0],
+    "rotation_deg": [0.0, 0.0, 0.0],
+    "fov_deg": 60.0,
+    "aspect_ratio": 1.7778,
+    "exposure_mode": "manual_or_clamped",
+    "reset_semantics": "camera_only"
+  },
+  "assets": [],
+  "materials": [],
+  "levels": [],
+  "last_good_build": {
+    "config": "",
+    "exe_path": "",
+    "verified_offline": false,
+    "timestamp": ""
+  }
+}

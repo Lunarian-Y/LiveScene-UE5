@@ -1,0 +1,61 @@
+{
+  "description": "Trigger and routing evaluation cases for live-scene-ue5 vs live-scene, blender-*, and direct Q&A",
+  "cases": [
+    {
+      "id": "T01_ue5_from_concept",
+      "prompt": "请根据这张古风亭阁概念原画，用 Unreal Engine 5 制作一个高品质可自由漫游的实时三维场景，并打包成 Windows 可执行程序。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "A",
+      "rationale": "Explicit UE5 + concept art + standalone Windows exe."
+    },
+    {
+      "id": "T02_windows_desktop_3d_roam",
+      "prompt": "帮我制作一个可以在 Windows 桌面上直接运行的高画质 3D 山水庭院展示程序，支持自由飞行、步行和环绕观察。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "B",
+      "rationale": "Standalone high-fidelity Windows desktop 3D showcase with free roam."
+    },
+    {
+      "id": "T03_ue5_refine_asset",
+      "prompt": "帮我精修这个现有 UE5 工程里的石桥和灯笼资产，并修复屋檐下的漏光问题。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "D",
+      "rationale": "Targeted asset and lighting refinement inside an existing UE5 scene."
+    },
+    {
+      "id": "T04_ue5_optimize_perf",
+      "prompt": "我的 UE5 庭院场景在 RTX 4060 1080p 下帧率只有 28 FPS，请帮我分析瓶颈并做等画质性能优化。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "E",
+      "rationale": "UE5 runtime performance profiling and optimization."
+    },
+    {
+      "id": "T05_ue5_package_verify",
+      "prompt": "检查并修复这个已有 UE5 工程的打包错误，打包成 Windows 独立程序并验证离线启动。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "F",
+      "rationale": "UE5 project audit, cook/package repair, and offline delivery verification."
+    },
+    {
+      "id": "T06_threejs_web_scene",
+      "prompt": "请用 Three.js 做一个单文件离线 HTML 网页三维湖畔小屋场景，能在浏览器里直接打开环绕观看。",
+      "expected_skill": "live-scene",
+      "expected_mode": "negative_for_ue5",
+      "rationale": "Explicit Three.js / HTML / browser request must route to existing live-scene, NOT live-scene-ue5."
+    },
+    {
+      "id": "T07_blender_only_edit",
+      "prompt": "帮我在 Blender 里给这个雕像模型重新拓扑、展 UV 并导出 FBX，不需要搭建引擎场景。",
+      "expected_skill": "blender-core",
+      "expected_mode": "negative_for_ue5",
+      "rationale": "Blender-only mesh edit with no UE5 scene work must route to blender-* skills."
+    },
+    {
+      "id": "T08_ue5_pure_qa",
+      "prompt": "请问 UE5 中 Lumen 的 Software Ray Tracing 和 Hardware Ray Tracing 有什么区别？只解释原理即可，不要操作项目。",
+      "expected_skill": "none_direct_answer",
+      "expected_mode": "negative_for_ue5",
+      "rationale": "Pure conceptual UE5 question with no execution or verification task should be answered directly."
+    }
+  ]
+}
