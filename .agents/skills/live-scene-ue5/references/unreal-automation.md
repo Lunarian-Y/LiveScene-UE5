@@ -49,6 +49,10 @@ python .agents/skills/live-scene-ue5/scripts/ue5_runner.py --gpu `
 ```
 
 ## Idempotency & Safety Rules
+- Split rebuilds into repackaging, asset reimport, controller regeneration and procedural remodeling. Run only the requested path. A package-only run needs the existing Unreal project and its packaging toolchain. Protect hand-edited Blender data from regeneration.
+- Before reimport, record the effective map override, project default, Pawn, HUD and texture references. Preserve these through assembly. For a new controller, save the assets first, then select them deliberately. Reopen in a fresh editor process and verify the class paths, atlas references, collision count and relevant material assignments. Investigate unexpected differences between the level override and project default.
+- Connect typed Blueprint pins before assigning wildcard constants. Check connection and value-setting results. Send scalability commands as sequential nodes and inspect each applied group in a Development log.
+- Save levels after all overrides. A copy saved before the last material edit can still load the previous look. Emit a task-specific success marker after saving, then verify the saved asset from a new process. Check only the current job log.
 - Make level-assembly scripts idempotent: delete or update tagged/labeled actors rather than duplicating actors on every re-run.
 - Check `exit_code == 0` AND inspect `diagnostics.errors` in `ue5_runner.py` output. UE5 sometimes exits `0` despite asset warnings; treat `LogPython: Error` and `Fatal error` as hard failures.
 - Keep `PythonScriptPlugin` and `EditorScriptingUtilities` scoped to `"TargetAllowList": ["Editor"]` in `.uproject` so packaging does not pull editor-only Python binaries into `Windows/`.

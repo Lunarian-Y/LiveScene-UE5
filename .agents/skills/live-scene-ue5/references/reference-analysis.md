@@ -50,6 +50,13 @@ Store one authoritative Home definition in `ASSET_MANIFEST.json` and mirror it i
 - Always ask or explicitly document whether `Home` resets **camera only** or **camera + world time/animation**. Never change existing reset semantics silently during a revision.
 - Resolve impossible painterly perspective in favor of **recognizable silhouette + physically walkable 3D space**.
 
+## Reconciling an exterior and an interior
+
+1. Match each camera independently. Write down its aspect ratio, horizontal or vertical FOV convention, eye height and normalized landmark positions. Check framing after a window resize.
+2. Put the entrance threshold, stair landing, column spacing and central focal point on the same metric plan. Use a person or stair rise as a scale estimate. Label unseen backs, foundations and side routes as inferred.
+3. When an exterior motif blocks the interior path, test a second geometry arrangement before detailing. For example, split suspended strings into layers on either side of the entrance. Compare silhouette, door clearance, sight line to the focal point and the reverse view.
+4. Walk from the first camera to the second without a preset jump, turn around and retrace the route. Inspect the side and underside during the transition. Keep a continuous capture plus clean stills from both matched views.
+
 ## Visual Comparison Deliverables (When Reference Exists)
 
 1. Side-by-side Reference vs. UE5 Home screenshot at identical aspect ratio (UI hidden).

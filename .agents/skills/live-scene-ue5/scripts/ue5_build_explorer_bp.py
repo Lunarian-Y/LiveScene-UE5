@@ -5,18 +5,11 @@ Zero C++ compiler required (verified on UE 5.9 BlueprintEditorLibrary + Blueprin
 Configure camera presets via JSON file path in env var UE5_EXPLORER_CONFIG (or explorer_config.json
 next to the .uproject).
 
-Built-in controls on BP_LiveScenePawn (inherits DefaultPawn for smooth WASD + QE + Mouse Look):
-  - BeginPlay : hides default sphere mesh & teleports to canonical Home pose
-  - Home      : resets immediately to canonical Home pose (location + controller rotation)
-  - 1 .. 5    : jumps to 5 curated scene camera presets
-  - F         : Free Fly speed (600 cm/s)
-  - G         : Walk vantage / grounded eye height & walk speed (280 cm/s)
-  - O         : Orbit overview vantage facing hero pivot
-  - P         : Guided tour cycle across presets
-  - SpaceBar  : Pause / resume real-time ambient world motion (SetGlobalTimeDilation)
-  - F1 .. F4  : Quality tiers Performance / Balanced / High / Cinematic (sg.* console commands)
-  - H         : Toggle on-screen messages / HUD overlay
-  - Escape    : Clean application quit (QuitGame)
+This is a camera scaffold for new assets. DefaultPawn provides free movement.
+Home and presets teleport. G and O select viewpoints. Space changes time dilation,
+F1-F4 set quality groups, H suppresses engine messages and Escape requests quit.
+For walking, true orbit, tour or help UI, implement the scene controller and verify
+the active GameMode after reopening the map. Existing blueprints are preserved.
 """
 from __future__ import annotations
 
@@ -32,12 +25,12 @@ BP_LIB = unreal.BlueprintEditorLibrary
 
 def load_config() -> dict[str, Any]:
     env_p = os.environ.get("UE5_EXPLORER_CONFIG")
-    if env_p and Path(env_p).is_file():
-        return json.loads(Path(env_p).read_text(encoding="utf-8"))
+    if env_p:
+        return json.loads(Path(env_p).read_text(encoding="utf-8-sig"))
     proj_dir = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
     local_p = proj_dir / "explorer_config.json"
     if local_p.is_file():
-        return json.loads(local_p.read_text(encoding="utf-8"))
+        return json.loads(local_p.read_text(encoding="utf-8-sig"))
     return {
         "pawn_path": "/Game/Blueprints/BP_LiveScenePawn",
         "gamemode_path": "/Game/Blueprints/BP_LiveSceneGameMode",
@@ -130,28 +123,31 @@ def wire_teleport_chain(
     return BP_LIB.find_then_pin(n_rot)
 
 
-def wire_console_key(eg: unreal.EdGraph, key_name: str, command: str, y: float) -> None:
+def wire_console_key(eg: unreal.EdGraph, key_name: str, commands: list[str], y: float) -> None:
     ev = BP_LIB.create_entry_point(eg, f"entry Key|{key_name}", unreal.Vector2D(0, y))
     if not ev:
         raise RuntimeError(f"Failed creating key entry: {key_name}")
-    pressed = pin_by_name(ev, ["Pressed", "then"], output=True)
-    cmd_node = BP_LIB.create_node_from_reference(eg, "KismetSystemLibrary.ExecuteConsoleCommand", unreal.Vector2D(300, y))
-    if not cmd_node:
-        raise RuntimeError(f"Failed creating ExecuteConsoleCommand for {key_name}")
-    connect(pressed, BP_LIB.find_execute_pin(cmd_node), f"{key_name}->ExecCmd")
-    p_cmd = pin_by_name(cmd_node, ["Command"], output=False)
-    if p_cmd:
-        p_cmd.set_pin_value(command)
+    previous = pin_by_name(ev, ["Pressed", "then"], output=True)
+    for index, command in enumerate(commands, 1):
+        node = BP_LIB.create_node_from_reference(
+            eg, "KismetSystemLibrary.ExecuteConsoleCommand", unreal.Vector2D(420 * index, y))
+        if not node:
+            raise RuntimeError(f"Failed creating ExecuteConsoleCommand for {key_name}")
+        connect(previous, BP_LIB.find_execute_pin(node), f"{key_name}->{command}")
+        pin = pin_by_name(node, ["Command"], output=False)
+        if not pin or not pin.set_pin_value(command):
+            raise RuntimeError(f"Failed setting {command}")
+        previous = BP_LIB.find_then_pin(node)
 
 
 def build_explorer_blueprints(cfg: dict[str, Any]) -> dict[str, Any]:
     pawn_path = cfg.get("pawn_path", "/Game/Blueprints/BP_LiveScenePawn")
     gm_path = cfg.get("gamemode_path", "/Game/Blueprints/BP_LiveSceneGameMode")
 
-    # Delete GameMode BEFORE Pawn so no referencer blocks Pawn deletion on rebuild
+    # A scene may have customized the generated controller or still reference it.
     for p in (gm_path, pawn_path):
         if unreal.EditorAssetLibrary.does_asset_exist(p):
-            unreal.EditorAssetLibrary.delete_asset(p)
+            raise RuntimeError(f"Preserving existing asset {p}. Set fresh pawn_path and gamemode_path in UE5_EXPLORER_CONFIG.")
 
     bp_pawn = BP_LIB.create_blueprint_asset_with_parent(pawn_path, unreal.DefaultPawn)
     if not bp_pawn:
@@ -194,7 +190,7 @@ def build_explorer_blueprints(cfg: dict[str, Any]) -> dict[str, Any]:
             f"Preset{idx}_{key_name}",
         )
 
-    # 4. Mode keys: G (Walk vantage), O (Orbit vantage), F (Free Fly reset speed)
+    # 4. Mode keys: G and O select viewpoints only
     walk_cfg = cfg.get("walk_start", home)
     row_y += 280.0
     ev_g = BP_LIB.create_entry_point(eg, "entry Key|G", unreal.Vector2D(0, row_y))
@@ -219,19 +215,15 @@ def build_explorer_blueprints(cfg: dict[str, Any]) -> dict[str, Any]:
     pin_by_name(n_td_resume, ["TimeDilation"], output=False).set_pin_value("1.0")
 
     # 6. Quality presets F1..F4 (Performance / Balanced / High / Cinematic)
-    quality_cmds = [
-        ("F1", "sg.ViewDistanceQuality 0 | sg.ShadowQuality 0 | sg.GlobalIlluminationQuality 0 | sg.ReflectionQuality 0"),
-        ("F2", "sg.ViewDistanceQuality 1 | sg.ShadowQuality 1 | sg.GlobalIlluminationQuality 1 | sg.ReflectionQuality 1"),
-        ("F3", "sg.ViewDistanceQuality 2 | sg.ShadowQuality 2 | sg.GlobalIlluminationQuality 2 | sg.ReflectionQuality 2"),
-        ("F4", "sg.ViewDistanceQuality 3 | sg.ShadowQuality 3 | sg.GlobalIlluminationQuality 3 | sg.ReflectionQuality 3"),
-    ]
-    for qkey, qcmd in quality_cmds:
+    groups = ("ViewDistance", "Shadow", "GlobalIllumination", "Reflection", "Effects", "AntiAliasing", "PostProcess")
+    for tier in range(4):
         row_y += 220.0
-        wire_console_key(eg, qkey, qcmd, row_y)
+        commands = [f"sg.{group}Quality {tier}" for group in groups]
+        wire_console_key(eg, f"F{tier + 1}", commands, row_y)
 
-    # 7. H -> Toggle screen messages / stat HUD
+    # 7. H disables engine messages only.
     row_y += 220.0
-    wire_console_key(eg, "H", "DisableAllScreenMessages", row_y)
+    wire_console_key(eg, "H", ["DisableAllScreenMessages"], row_y)
 
     # 8. Escape -> Clean application exit (QuitGame with PlayerController wired so it works in Shipping too)
     row_y += 220.0

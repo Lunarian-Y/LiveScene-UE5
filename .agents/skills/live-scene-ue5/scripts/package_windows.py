@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Package a UE5 Windows standalone build via RunUAT BuildCookRun with staged promotion.
 
-Protects the last known good Windows/ directory by archiving into a staging directory
-first, verifying the packaged executable and .pak files exist, and promoting atomically.
+Validate the staged runtime before switching directories. Retain the previous build for rollback.
 """
 from __future__ import annotations
 
@@ -10,11 +9,25 @@ import argparse
 import json
 import shutil
 import subprocess
-import sys
-from datetime import datetime
+import tempfile
 from pathlib import Path
 
 from ue5_runner import extract_log_diagnostics, resolve_ue_root
+from verify_delivery import runtime_checks
+
+
+def promote(staged: Path, target: Path) -> Path | None:
+    previous = None
+    if target.exists():
+        previous = target.parent / f".previous_{target.name}_{staged.parent.name}"
+        target.rename(previous)
+    try:
+        staged.rename(target)
+    except OSError:
+        if previous is not None:
+            previous.rename(target)
+        raise
+    return previous
 
 
 def package_windows(
@@ -31,6 +44,8 @@ def package_windows(
         raise FileNotFoundError(f"RunUAT.bat not found: {run_uat}")
 
     uproject = uproject.resolve()
+    if out_dir.is_symlink() or (hasattr(out_dir, "is_junction") and out_dir.is_junction()):
+        raise ValueError("The build destination must be a dedicated directory, not a link")
     out_dir = out_dir.resolve()
     # Guard against accidentally passing the scene root (or any ancestor of .uproject) as --out-dir
     if out_dir == uproject.parent or out_dir in uproject.parents:
@@ -41,10 +56,12 @@ def package_windows(
         raise ValueError(
             f"Refusing to overwrite scene root directory: {out_dir}. Pass <scene>/Windows as --out-dir."
         )
-    stage_dir = out_dir.parent / f".stage_{out_dir.name}_{datetime.now().strftime('%H%M%S')}"
+    if out_dir.exists() and any(out_dir.iterdir()) and not list(out_dir.glob("*.exe")):
+        raise ValueError(f"Use a dedicated build destination, found unrelated files in {out_dir}")
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    stage_dir = Path(tempfile.mkdtemp(prefix=".u", dir=out_dir.parent))
     # Must end in /Windows so both Cook and CopyBuildToStagingDirectory resolve the exact same path
-    cook_dir = out_dir.parent / "_c" / "Windows"
-    stage_dir.mkdir(parents=True, exist_ok=True)
+    cook_dir = stage_dir / "c" / "Windows"
     cook_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [
@@ -81,22 +98,11 @@ def package_windows(
 
     diag = extract_log_diagnostics(combined)
     staged_windows = stage_dir / "Windows"
-    exe_candidates = list(staged_windows.glob("*.exe")) if staged_windows.is_dir() else []
-
-    promoted = False
-    backup_dir = out_dir.parent / f".backup_{out_dir.name}"
-    if proc.returncode == 0 and exe_candidates:
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
-        if out_dir.exists():
-            shutil.move(str(out_dir), str(backup_dir))
-        shutil.move(str(staged_windows), str(out_dir))
-        shutil.rmtree(stage_dir, ignore_errors=True)
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
-        shutil.rmtree(out_dir.parent / "_c", ignore_errors=True)
-        promoted = True
-    else:
+    checks = runtime_checks(staged_windows)
+    promoted = proc.returncode == 0 and diag["error_count"] == 0 and all(c["ok"] for c in checks)
+    previous = promote(staged_windows, out_dir) if promoted else None
+    # Only this invocation's private directory may be cleaned.
+    if stage_dir.resolve().parent == out_dir.parent and stage_dir.name.startswith(".u"):
         shutil.rmtree(stage_dir, ignore_errors=True)
 
     final_exes = [str(p) for p in out_dir.glob("*.exe")] if promoted and out_dir.is_dir() else []
@@ -104,6 +110,8 @@ def package_windows(
         "exit_code": proc.returncode,
         "config": config,
         "promoted": promoted,
+        "runtime_checks": checks,
+        "previous_build": str(previous) if previous else None,
         "windows_dir": str(out_dir),
         "executables": final_exes,
         "diagnostics": diag,

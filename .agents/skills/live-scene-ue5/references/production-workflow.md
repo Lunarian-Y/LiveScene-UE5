@@ -19,7 +19,7 @@ Provide a repeatable, gated production sequence from initial brief to offline Wi
 
 | Stage | Input | Action | Output | Pass Gate | On Failure |
 | --- | --- | --- | --- | --- | --- |
-| 1. Requirements | User prompt, refs, constraints | Extract mode, exploration bounds, target hardware, delivery format, reset semantics | Brief summary in `PROGRESS.md` | Ambiguities resolved; scope bounded | Ask user concise clarification before irreversible work |
+| 1. Requirements | User prompt, refs, constraints | Record mode, exploration bounds, target hardware and reset semantics for the high-fidelity Windows desktop build | Brief summary in `PROGRESS.md` | One UE5 runtime target, bounded scope | Clarify unresolved scene constraints before irreversible work |
 | 2. Environment | Local machine | Run `scripts/env_check.py` | `env_report.json` | UE5 + Blender + GPU/VRAM + runtime mode verified | Report missing tools; execute offline-safe subset |
 | 3. Reference Analysis | Concept art / style refs | Measure aspect, horizon, massing, light, palette | Reference table in `PROGRESS.md` | Measurements separated from estimates | Clarify primary reference if images conflict |
 | 4. Spatial Layout | Reference / brief | Define metric dimensions, walkway widths, eye height (168 cm), clearances | Scale plan & `ASSET_MANIFEST.json` | Human scale & traversal clearances coherent | Adjust proportions before modeling |
@@ -32,13 +32,13 @@ Provide a repeatable, gated production sequence from initial brief to offline Wi
 | 11. Lighting & Atmosphere | Lit level | Configure Movable Sun, SkyLight, SkyAtmosphere, Fog, Clouds, PostProcess exposure | Balanced lighting pass | Readable shadows, no clipped highlights, aerial depth | Isolate lights one by one; clamp exposure |
 | 12. Foliage, Water & FX | Environment | Add 3D botanical trees/foliage, water surface/ripples/shore, Niagara/ambient FX | Dynamic environment elements | No card/balloon trees; clean shore contact | Replace flat cards; adjust water normals/foam |
 | 13. Motion & Animation | Dynamic elements | Drive wind, ripples, drifting particles, animated props with varied rhythms | Real-time motion in level | Smooth loops, distinct frequencies, no clipping | Desynchronize phases; verify shadow stability |
-| 14. Camera & Navigation | Assembled level | Generate/wire `BP_LiveScenePawn` + `BP_LiveSceneGameMode` + presets + Home | Compiled runtime controls | Fly/Walk/Orbit/Tour/Home/Presets/Esc all work | Debug pin wiring or collision traces |
-| 15. Multi-Angle Visual QA | Running build | Capture & visually inspect required views via `read_file` | `Review/Screenshots/*.png` + notes | No severe geometry/material/lighting faults | Log defects with view & owning source |
+| 14. Camera & Navigation | Assembled level | Wire the active Pawn, mode transitions and requested HUD | Compiled controller and bindings | Input moves the camera as advertised and hints follow mode changes | Check focus, possession, typed pins and collision |
+| 15. Multi-Angle Visual QA | Running build | Open the actual stills and watch the connecting route | `Review/Screenshots/*.png` + notes | Framing, geometry, materials and lighting hold up during movement | Log defects with view and owning source |
 | 16. Iterative Revision | QA defect list | Edit owning Blender/UE5 source, re-export/re-import, rebuild, re-inspect | Updated stills & diff notes | Reported view + adjacent view both pass | Roll back regression; isolate single change |
 | 17. Performance & Tuning | Clean visual build | Run `scripts/ue5_capture_and_perf.py`; profile GPU/CPU/VRAM; optimize bottleneck | `Review/Performance/*.json` | Meets hardware-appropriate FPS/frame-time targets | Offer explicit quality-vs-FPS tradeoffs |
-| 18. Reopen & Integrity | Edited project | Reopen `.blend` & `.uproject`; verify zero broken refs or missing assets | Clean reload log | All assets, maps, materials load cleanly | Fix redirectors/paths before packaging |
+| 18. Reopen & Integrity | Edited project | Reopen changed sources and compare asset counts, dimensions, materials, collision, controller and HUD | Fresh readback | Map and effective runtime classes match the intended version | Fix the owning source or generator before cooking |
 | 19. Windows Packaging | Verified project | Run `scripts/package_windows.py` (Development, then Shipping when applicable) | Staged `Windows/<Project>.exe` | Exit 0, zero cook errors, `.pak` intact | Inspect cook log; never overwrite last good build |
-| 20. Delivery Verification | Packaged `Windows/` | Run `scripts/verify_delivery.py` + offline launch with real Win32 input tests | Verification JSON & final stills | All 10 offline delivery checks pass | Fix missing deps/config and repackage |
+| 20. Delivery Verification | Runtime, sources, launch instructions and screenshots | Run `scripts/verify_delivery.py`, check hashes, then launch and retest after extraction | File report and runtime capture | Record each [delivery check](packaging-and-delivery.md) independently | Fix the failing layer and retest the actual copy |
 | 21. Final Handoff | Verified package | Write `README.md`, `Review/验收报告.md`, update `PROGRESS.md` | Complete delivery directory | Every reported artifact exists & verified | Mark any unverified items explicitly |
 
 ## Mode D/E/F Protection Rules

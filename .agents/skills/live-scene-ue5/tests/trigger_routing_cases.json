@@ -1,5 +1,5 @@
 {
-  "description": "Trigger and routing evaluation cases for live-scene-ue5 vs live-scene, blender-*, and direct Q&A",
+  "description": "Windows desktop scene requests, excluded platforms, Blender edits and direct Q&A",
   "cases": [
     {
       "id": "T01_ue5_from_concept",
@@ -39,9 +39,9 @@
     {
       "id": "T06_threejs_web_scene",
       "prompt": "请用 Three.js 做一个单文件离线 HTML 网页三维湖畔小屋场景，能在浏览器里直接打开环绕观看。",
-      "expected_skill": "live-scene",
+      "expected_skill": "out_of_scope",
       "expected_mode": "negative_for_ue5",
-      "rationale": "Explicit Three.js / HTML / browser request must route to existing live-scene, NOT live-scene-ue5."
+      "rationale": "A web-only request is outside this project's scope."
     },
     {
       "id": "T07_blender_only_edit",
@@ -56,6 +56,27 @@
       "expected_skill": "none_direct_answer",
       "expected_mode": "negative_for_ue5",
       "rationale": "Pure conceptual UE5 question with no execution or verification task should be answered directly."
+    },
+    {
+      "id": "T09_desktop_excludes_browser",
+      "prompt": "只需要 Unreal Engine 5 桌面高画质版本，Three.js 浏览器交互版本我不需要。根据这两张图制作冰晶竖琴殿。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "A",
+      "rationale": "An excluded browser version must not override the desktop request."
+    },
+    {
+      "id": "T10_mixed_tools",
+      "prompt": "以两张概念图为参考，使用 Blender、Three.js、UE5 等软件构建实时运行、视角可自由移动的 3D 场景。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "A",
+      "rationale": "A list of tools does not add a second platform to the Windows build."
+    },
+    {
+      "id": "T11_project_default",
+      "prompt": "按这两张概念图做一座可以自由漫游的冰晶竖琴殿。",
+      "expected_skill": "live-scene-ue5",
+      "expected_mode": "A",
+      "rationale": "A scene request in this repository defaults to UE5 for Windows."
     }
   ]
 }

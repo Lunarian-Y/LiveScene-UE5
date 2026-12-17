@@ -12,6 +12,8 @@ import csv
 import ctypes
 import json
 import math
+import re
+import uuid
 import shutil
 import subprocess
 import sys
@@ -21,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 
 user32 = ctypes.windll.user32
@@ -53,6 +55,7 @@ VK_MAP = {
     "3": 0x33,
     "4": 0x34,
     "5": 0x35,
+    "TAB": 0x09,
     "HOME": 0x24,
     "ESC": 0x1B,
     "SPACE": 0x20,
@@ -95,8 +98,10 @@ def send_key(vk: int, hold_s: float = 0.08) -> None:
     down = INPUT(type=INPUT_KEYBOARD, union=INPUT_UNION(ki=KEYBDINPUT(vk, scan, 0, 0, None)))
     up = INPUT(type=INPUT_KEYBOARD, union=INPUT_UNION(ki=KEYBDINPUT(vk, scan, KEYEVENTF_KEYUP, 0, None)))
     user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
-    time.sleep(hold_s)
-    user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
+    try:
+        time.sleep(hold_s)
+    finally:
+        user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
 
 
 def send_mouse_move(dx: int, dy: int, steps: int = 8) -> None:
@@ -157,34 +162,54 @@ def sample_gpu_vram_mb() -> dict[str, Any]:
     }
 
 
-def parse_csv_profile(csv_path: Path) -> dict[str, Any]:
+def csv_snapshot(build: Path, output: Path) -> dict[Path, tuple[int, int]]:
+    files = [*output.glob("*.csv"), *build.glob("*/Saved/Profiling/CSV/*.csv")]
+    return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.is_file()}
+
+
+def current_csv(before: dict, after: dict, log: str) -> Path:
+    names = re.findall(r"Writing CSV to file\s*:\s*(.+?\.csv)", log, re.I)
+    if len(names) != 1:
+        raise ValueError("Expected one CSV completion record in this launch log")
+    name = Path(names[0].replace("\\", "/")).name
+    matches = [p for p in after if p.name == name and after[p] != before.get(p)]
+    if len(matches) != 1:
+        raise ValueError("No unique fresh CSV for this launch")
+    return matches[0]
+
+
+def parse_csv_profile(csv_path: Path, expected_frames: int | None = None) -> dict[str, Any]:
     csv.field_size_limit(min(sys.maxsize, 64 * 1024 * 1024))
     frame_times: list[float] = []
     gt_times: list[float] = []
     rt_times: list[float] = []
     gpu_times: list[float] = []
 
-    with csv_path.open("r", encoding="utf-8", errors="replace", newline="") as f:
+    complete = False
+    with csv_path.open("r", encoding="utf-8-sig", errors="replace", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
+            if row.get("EVENTS") == "[HasHeaderRowAtEnd]":
+                complete = True
+                continue
+            if row.get("EVENTS") == "EVENTS" and row.get("FrameTime") == "FrameTime":
+                continue
             ft = row.get("FrameTime")
-            if not ft:
-                continue
-            try:
-                v = float(ft)
-                if v > 0.0:
-                    frame_times.append(v)
-                if row.get("GameThreadTime"):
-                    gt_times.append(float(row["GameThreadTime"]))
-                if row.get("RenderThreadTime"):
-                    rt_times.append(float(row["RenderThreadTime"]))
-                if row.get("GPUTime"):
-                    gpu_times.append(float(row["GPUTime"]))
-            except ValueError:
-                continue
+            if not ft or complete:
+                raise ValueError(f"Malformed CSV row {reader.line_num}")
+            v = float(ft)
+            if not math.isfinite(v) or v <= 0:
+                raise ValueError(f"Invalid frame time on row {reader.line_num}")
+            frame_times.append(v)
+            for column, values in (("GameThreadTime", gt_times), ("RenderThreadTime", rt_times), ("GPUTime", gpu_times)):
+                if row.get(column):
+                    metric = float(row[column])
+                    if not math.isfinite(metric):
+                        raise ValueError(f"Invalid {column} on row {reader.line_num}")
+                    values.append(metric)
 
-    if not frame_times:
-        return {"frames": 0}
+    if not frame_times or (expected_frames is not None and (not complete or len(frame_times) != expected_frames)):
+        raise ValueError(f"Incomplete profile: {len(frame_times)} frames, expected {expected_frames}, footer={complete}")
 
     def summarize(samples: list[float]) -> dict[str, Any]:
         srt = sorted(samples)
@@ -202,14 +227,17 @@ def parse_csv_profile(csv_path: Path) -> dict[str, Any]:
             "hitches_over_50ms": sum(1 for x in srt if x > 50.0),
         }
 
-    # Separate cold startup frames (first 20% or up to 60 frames) from warmed steady-state frames
+    # Compatibility summary only. This trim does not establish a steady-state interval.
     skip = min(60, len(frame_times) // 4)
     warmed = frame_times[skip:] if len(frame_times) > skip + 10 else frame_times
-    warmed_gt = gt_times[skip:] if len(gt_times) > skip + 10 else gt_times
-    warmed_rt = rt_times[skip:] if len(rt_times) > skip + 10 else rt_times
-    warmed_gpu = gpu_times[skip:] if len(gpu_times) > skip + 10 else gpu_times
+    warmed_gt, warmed_rt, warmed_gpu = [
+        series[skip:] if len(series) == len(frame_times) else []
+        for series in (gt_times, rt_times, gpu_times)
+    ]
 
     return {
+        "scope": "Startup capture. Trimmed summary only. Check route coverage and warmup separately.",
+        "captured_seconds": round(sum(frame_times) / 1000, 3),
         "full_run": summarize(frame_times),
         "warmed_steady_state": {
             **summarize(warmed),
@@ -248,11 +276,14 @@ def main() -> int:
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--warmup", type=float, default=6.0, help="Warmup seconds before sampling")
-    parser.add_argument("--sample-seconds", type=float, default=8.0, help="CSV profile sampling seconds")
+    parser.add_argument("--sample-seconds", type=float, default=8.0, help="Dwell time and default CSV frame budget at 60 FPS")
     parser.add_argument("--exec-cmds", default="", help="Optional UE -ExecCmds string")
     parser.add_argument("--profile", action="store_true", help="Enable UE CsvProfiler (adds green overlay; disable for clean QA stills)")
     parser.add_argument("--test-inputs", action="store_true", help="Send real Win32 WASD/mouse/preset/Home/Esc inputs")
+    parser.add_argument("--frames", type=int, help="Exact startup frame count for --profile")
     args = parser.parse_args()
+    if args.frames is not None and (args.frames < 2 or not args.profile):
+        parser.error("--frames requires --profile and at least two frames")
 
     exe = args.exe.resolve()
     if not exe.is_file():
@@ -263,9 +294,16 @@ def main() -> int:
     csv_dir = args.out_dir / "csv_profile"
     csv_dir.mkdir(parents=True, exist_ok=True)
 
+    frames = args.frames or max(120, int(args.sample_seconds * 60))
+    log_path = args.out_dir.resolve() / f"run-{uuid.uuid4().hex[:12]}.log"
+    csv_dir = csv_dir.resolve()
+    before = csv_snapshot(exe.parent, csv_dir) if args.profile else {}
     cmd = [
         str(exe),
         "-windowed",
+        "-ForceRes",
+        "-NoHighDPI",
+        f"-abslog={log_path}",
         f"-ResX={args.width}",
         f"-ResY={args.height}",
         "-WinX=40",
@@ -279,7 +317,7 @@ def main() -> int:
             [
                 f"-csvCaptureDir={csv_dir.as_posix()}",
                 "-csvCaptureName=perf_run",
-                f"-csvCaptureFrames={max(120, int(args.sample_seconds * 60))}",
+                f"-csvCaptureFrames={frames}",
             ]
         )
     if args.exec_cmds:
@@ -289,6 +327,7 @@ def main() -> int:
     report: dict[str, Any] = {
         "exe": str(exe),
         "resolution": [args.width, args.height],
+        "resolution_note": "Requested game resolution. See capture_sizes for physical desktop pixels. Check internal scale separately.",
         "warmup_seconds": args.warmup,
         "sample_seconds": args.sample_seconds,
         "launched": False,
@@ -297,118 +336,99 @@ def main() -> int:
         "clean_exit_via_esc": False,
     }
 
+    report["log_file"] = str(log_path)
+    report["passed"] = False
+    report["profile_requested"] = args.profile
+    target = None
     try:
-        # Match actual game child process (launcher stub spawns Binaries/Win64/*-Win64-*.exe)
-        time.sleep(2.0)
-        target_pid = proc.pid
-        try:
-            parent_p = psutil.Process(proc.pid)
-            children = parent_p.children(recursive=True)
-            if children:
-                target_pid = children[-1].pid
-        except psutil.Error:
-            pass
-
-        min_w = int(args.width * 0.75)
-        min_h = int(args.height * 0.75)
-        win = find_process_window(target_pid, min_w=min_w, min_h=min_h, timeout_s=45.0)
-        if not win and target_pid != proc.pid:
-            win = find_process_window(proc.pid, min_w=min_w, min_h=min_h, timeout_s=5.0)
-        if not win:
-            report["error"] = "Window did not appear within timeout"
-            return 3
-
+        parent = psutil.Process(proc.pid)
+        deadline = time.monotonic() + 45
+        win = None
+        while not win and time.monotonic() < deadline and proc.poll() is None:
+            for candidate in [*parent.children(recursive=True), parent]:
+                win = find_process_window(candidate.pid, int(args.width * .75), int(args.height * .75), .25)
+                if win:
+                    target = candidate
+                    break
+        if not win or target is None:
+            raise RuntimeError("No game window found")
         hwnd, rect = win
-        report["launched"] = True
-        report["window_rect"] = list(rect)
+        report.update(launched=True, window_rect=list(rect), game_pid=target.pid)
         user32.SetForegroundWindow(hwnd)
         time.sleep(args.warmup)
 
-        # Capture Home still
-        home_png = args.out_dir / "01_home.png"
-        if grab_window_png(hwnd, home_png):
-            report["screenshots"].append(str(home_png))
+        def require_focus():
+            if not target.is_running() or user32.GetForegroundWindow() != hwnd:
+                raise RuntimeError("Game lost focus. Retry with the game in the foreground.")
 
-        # Hardware memory snapshot while running
+        def shot(label):
+            require_focus()
+            dest = args.out_dir / label
+            if not grab_window_png(hwnd, dest):
+                raise RuntimeError(f"Capture failed: {label}")
+            with Image.open(dest) as image:
+                report.setdefault("capture_sizes", {})[label] = list(image.size)
+            report["screenshots"].append(str(dest))
+
+        def press(key, hold=.1):
+            require_focus()
+            send_key(VK_MAP[key], hold)
+            report["input_sequence"].append("Key_" + key)
+
+        shot("01_home.png")
         report["gpu_snapshot"] = sample_gpu_vram_mb()
-        try:
-            p_info = psutil.Process(target_pid)
-            report["process_ram_mib"] = round(p_info.memory_info().rss / (1024 * 1024), 1)
-        except psutil.Error:
-            pass
-
+        report["process_ram_mib"] = round(target.memory_info().rss / (1024 * 1024), 1)
         if args.test_inputs:
-            user32.SetForegroundWindow(hwnd)
-            # Real keyboard move & mouse look
-            send_key(VK_MAP["W"], 0.6)
+            press("W", .6)
+            require_focus()
             send_mouse_move(160, -20)
-            time.sleep(0.5)
-            moved_png = args.out_dir / "02_moved_input.png"
-            if grab_window_png(hwnd, moved_png):
-                report["screenshots"].append(str(moved_png))
-            report["input_sequence"].append("W(0.6s)+MouseMove(160,-20)")
-
-            # Presets 2, 3, 4, 5 if bound
-            for key, label in [
-                ("2", "03_preset2.png"),
-                ("3", "04_preset3.png"),
-                ("4", "05_preset4.png"),
-                ("5", "06_preset5.png"),
-            ]:
-                send_key(VK_MAP[key], 0.1)
-                time.sleep(0.9)
-                p = args.out_dir / label
-                if grab_window_png(hwnd, p):
-                    report["screenshots"].append(str(p))
-                report["input_sequence"].append(f"Key_{key}")
-
-            # Home reset check
-            send_key(VK_MAP["HOME"], 0.1)
-            time.sleep(0.9)
-            home_ret = args.out_dir / "07_home_after_reset.png"
-            if grab_window_png(hwnd, home_ret):
-                report["screenshots"].append(str(home_ret))
-            report["input_sequence"].append("Key_HOME")
+            report["input_sequence"].append("MouseMove(160,-20)")
+            time.sleep(.5)
+            shot("02_moved_input.png")
+            for key in range(2, 6):
+                press(str(key))
+                time.sleep(.9)
+                shot(f"{key+1:02d}_preset{key}.png")
+            press("HOME")
+            time.sleep(.9)
+            shot("07_home_after_reset.png")
 
         time.sleep(max(1.0, args.sample_seconds))
-
-        # Test Esc quit (check both parent stub and actual game child process)
-        if args.test_inputs:
-            user32.SetForegroundWindow(hwnd)
-            send_key(VK_MAP["ESC"], 0.12)
-            report["input_sequence"].append("Key_ESC")
-            for _ in range(16):
-                child_alive = psutil.pid_exists(target_pid)
-                if proc.poll() is not None or not child_alive:
-                    report["clean_exit_via_esc"] = True
-                    break
-                time.sleep(0.5)
+        press("ESC")
+        code = proc.wait(timeout=12)
+        stopped = not target.is_running()
+        report.update(exit_code=code, game_stopped=stopped, clean_exit_via_esc=stopped and code == 0)
+        if not stopped:
+            raise RuntimeError("Game process still running after launcher exit")
+        if args.profile:
+            log = log_path.read_text(encoding="utf-8", errors="replace")
+            source = current_csv(before, csv_snapshot(exe.parent, csv_dir), log)
+            report["csv_profile_file"] = str(source)
+            report["performance"] = parse_csv_profile(source, frames)
+            if "LogExit: Exiting." not in log:
+                raise RuntimeError("Missing normal engine shutdown")
+        # UE profiling can return 777003 with complete data and a normal engine shutdown.
+        # It never proves the separate Esc acceptance check.
+        if code and not (args.profile and not args.test_inputs and code == 777003):
+            raise RuntimeError(f"Unexpected exit code {code}")
+        report["passed"] = True
+    except (RuntimeError, OSError, ValueError, csv.Error, psutil.Error, subprocess.TimeoutExpired) as err:
+        report["error"] = str(err)
     finally:
-        try:
-            parent_p = psutil.Process(proc.pid)
-            for child in parent_p.children(recursive=True):
-                child.terminate()
-            parent_p.terminate()
-            proc.wait(timeout=5)
-        except Exception:
+        if not report["passed"]:
             try:
-                proc.kill()
-            except Exception:
-                pass
-
-    # Look for generated CSV profile files
-    csv_files = list(csv_dir.glob("*.csv")) + list(exe.parent.rglob("Saved/Profiling/CSV/*.csv"))
-    if csv_files:
-        newest = max(csv_files, key=lambda p: p.stat().st_mtime)
-        report["csv_profile_file"] = str(newest)
-        report["performance"] = parse_csv_profile(newest)
-    else:
-        report["performance"] = {"note": "No CSV profiler output found (Shipping builds strip CsvProfiler; measure Development build for CSV stats)."}
+                if target is not None and target.is_running():
+                    target.terminate()
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+            except (OSError, psutil.Error, subprocess.TimeoutExpired):
+                report["cleanup_incomplete"] = True
 
     out_json = args.out_dir / "capture_perf_report.json"
     out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    return 0 if report["launched"] else 1
+    return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":

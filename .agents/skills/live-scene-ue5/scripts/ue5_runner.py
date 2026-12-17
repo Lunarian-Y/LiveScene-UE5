@@ -103,6 +103,8 @@ def run_editor_python(
     if extra_args:
         cmd.extend(extra_args)
 
+    project_log = uproject.parent / "Saved" / "Logs" / f"{uproject.stem}.log"
+    previous = project_log.stat().st_mtime_ns if project_log.is_file() else None
     proc = subprocess.run(
         cmd,
         capture_output=True,
@@ -112,9 +114,8 @@ def run_editor_python(
         timeout=timeout,
     )
 
-    project_log = uproject.parent / "Saved" / "Logs" / f"{uproject.stem}.log"
     combined_log = proc.stdout + "\n" + proc.stderr
-    if project_log.is_file():
+    if project_log.is_file() and project_log.stat().st_mtime_ns != previous:
         combined_log += "\n" + project_log.read_text(encoding="utf-8", errors="replace")
 
     if log_file:
@@ -159,7 +160,7 @@ def main() -> int:
         timeout=args.timeout,
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    return result["exit_code"]
+    return result["exit_code"] or int(result["diagnostics"]["error_count"] > 0)
 
 
 if __name__ == "__main__":

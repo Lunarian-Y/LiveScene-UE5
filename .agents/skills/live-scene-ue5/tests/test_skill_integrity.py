@@ -7,7 +7,7 @@ Checks:
 3. Zero empty directories inside live-scene-ue5/
 4. Python syntax compilation for all scripts/*.py and tests/*.py
 5. CLI --help check for all standalone system Python scripts
-6. Trigger routing evaluation (static keyword/rule classifier matching SKILL.md description against trigger_routing_cases.json)
+6. Simulated routing examples (keyword heuristic, independent of actual agent selection)
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def check_frontmatter(skill_md: Path) -> list[str]:
         errors.append("Frontmatter name is not live-scene-ue5")
     if "description:" not in fm:
         errors.append("Frontmatter missing description")
-    for token in ("Unreal Engine", "UE5", "Windows", "live-scene"):
+    for token in ("Unreal Engine", "UE5", "Windows", "desktop"):
         if token not in fm:
             errors.append(f"Frontmatter description missing disambiguation/trigger token: {token}")
     return errors
@@ -92,21 +92,23 @@ def check_scripts() -> list[str]:
 
 
 def simulate_trigger_routing() -> dict:
-    """Simulated routing evaluation based on SKILL.md description rules (explicitly labeled simulated)."""
+    """Exercise representative keyword cases without invoking an agent."""
     cases_path = SKILL_DIR / "tests" / "trigger_routing_cases.json"
     cases = json.loads(cases_path.read_text(encoding="utf-8"))["cases"]
     results = []
     for c in cases:
         p = c["prompt"].lower()
         predicted = "none_direct_answer"
-        if any(k in p for k in ("three.js", "webgl", "html", "浏览器")):
-            predicted = "live-scene"
-        elif "blender" in p and not any(k in p for k in ("ue5", "unreal", "windows")):
-            predicted = "blender-core"
-        elif any(k in p for k in ("只解释", "什么区别", "不要操作")):
+        if any(k in p for k in ("只解释", "什么区别", "不要操作")):
             predicted = "none_direct_answer"
         elif any(k in p for k in ("ue5", "unreal", "windows 桌面", "windows 可执行", "windows 独立")):
             predicted = "live-scene-ue5"
+        elif any(k in p for k in ("three.js", "webgl", "html", "浏览器", "网页")):
+            predicted = "out_of_scope"
+        elif any(k in p for k in ("自由漫游", "自由探索", "实时三维场景", "实时 3d 场景")):
+            predicted = "live-scene-ue5"
+        elif "blender" in p:
+            predicted = "blender-core"
 
         results.append(
             {

@@ -41,6 +41,14 @@ Distinguish explicitly in every report:
    - GameThread / RenderThread / GPU ms (from `CsvProfiler`) + GPU VRAM MiB & Process RAM MiB
    - Any unavailable metric must be explicitly labeled `"unavailable"` with reason.
 
+## Reject misleading comparisons
+
+1. Use a fresh output directory and one Development process. Run `ue5_capture_and_perf.py --exe <exe> --out-dir <run> --profile --frames 1200` as a startup probe. The frame count is a budget. Sampling starts at launch, and the warmup option delays the first still. The legacy `warmed_steady_state` field only trims a small prefix. Check the actual interval before reporting steady-state FPS.
+2. Match the CSV filename to the current log, require fresh data and the expected frame count and footer. Check normal engine shutdown. A profiling return code of 777003 needs those checks and a separate clean Shipping exit test. Keep missing data unavailable.
+3. For traversal, log input timestamps and match a recorded event in the CSV. Capture a landmark or HUD label at each stop. Exclude focus jumps, switches and warmup. Reject runs that end before the last measurement window. Increase the frame budget for fast machines and allow enough time for slow ones.
+4. Read back each actual quality group, render scale, AA, shadow and reflection setting. Compare the last applied value. Capture size may include Windows DPI scaling. Record requested and internal resolutions separately.
+5. Repeat in reverse order. Report median results and run variation. If the direction reverses, preserve the baseline configuration. A VSM queue warning alone does not justify enabling Nanite globally. Compare affected assets in a copy and include shadow quality, P95/P99, VRAM and package size.
+
 ## Bottleneck-First Optimization Order
 
 1. **Identify the limiter first**: GameThread (CPU logic/ticks), RenderThread (draw calls/culling), GPU (VSM/Lumen/overdraw/shaders), or VRAM/Streaming (texture pool thrash).
