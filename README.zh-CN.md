@@ -6,6 +6,20 @@
 
 **Blender 资产制作 → Unreal Engine 5 实时渲染与漫游 → Windows 离线运行包**
 
+## 作品展示 · 星空乐谱回廊
+
+![紫色星空下，五条发光的谱线从水晶高音谱号蜿蜒通向三角钢琴形的神殿](docs/showcase/celestial-symphony/panorama.png)
+
+**[观看 56 秒连续飞行实录（MP4，89 MB）](docs/showcase/celestial-symphony/flight.mp4)** · [查看游戏内中文操作指南](docs/showcase/celestial-symphony/guide.png)
+
+一条航线串起了三张概念图里的景致。穿过水晶高音谱号，沿着五线谱飞过一座座浮空花园。转过最后一道弯，顺着黑白琴键铺成的阶梯飞入演奏厅。抬头望去，星盘就镶在三角钢琴掀起的琴盖内侧。
+
+| 沿五线谱飞行 | 钢琴神殿入口 |
+| :---: | :---: |
+| ![金银相间的谱线绕过浮空花园，向远处的神殿延伸](docs/showcase/celestial-symphony/staff.png) | ![沿黑白琴键阶梯仰望，乐器悬浮在星盘下方](docs/showcase/celestial-symphony/temple.png) |
+
+画面采自 **Unreal Engine 5.9 · Windows**。截图来自正式版（Shipping），连续飞行录像来自开发版（Development）。场景支持自由飞行，设有 18 个预设机位。按 `1`、`2`、`3` 分别切换到上面三幅画面的视角，按 `F8` 从演奏厅回望来路，按 `Home` 返回全景。
+
 ## 作品展示 · 冰晶竖琴殿
 
 ![极光下的冰晶竖琴殿，巨大的琴框和灯火倒映在冰湖上](docs/showcase/crystal-harp-sanctuary/lake.png)

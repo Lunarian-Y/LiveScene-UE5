@@ -6,6 +6,20 @@
 
 **Blender assets → Unreal Engine 5 real-time rendering and navigation → offline Windows build**
 
+## Featured scene · Celestial Symphony · The Astral Staff
+
+![A crystal treble clef and a grand piano temple connected by five glowing lines winding through a violet starfield](docs/showcase/celestial-symphony/panorama.png)
+
+**[Watch the 56-second continuous flight (MP4, 89 MB)](docs/showcase/celestial-symphony/flight.mp4)** · [View the in-game controls in Chinese](docs/showcase/celestial-symphony/guide.png)
+
+A single flight connects the views from three concept paintings. Fly through the crystal treble clef and follow the five lines of the staff past floating gardens. Beyond the last bend, a staircase of piano keys leads into the concert hall. Look up to see a star chart on the underside of the grand piano’s open lid.
+
+| Along the staff | At the piano temple |
+| :---: | :---: |
+| ![Gold and silver lines curve past a floating flower garden toward the temple](docs/showcase/celestial-symphony/staff.png) | ![Black and white piano steps lead to floating instruments beneath a celestial chart](docs/showcase/celestial-symphony/temple.png) |
+
+Captured in **Unreal Engine 5.9 on Windows**. The screenshots come from the Shipping build and the uninterrupted flight from the Development build. Free flight includes 18 camera presets. Press `1`, `2` or `3` for the three views above, `F8` to look back from the hall, or `Home` to return to the panorama.
+
 ## Featured scene · Crystal Harp Sanctuary
 
 ![A harp-shaped sanctuary reflected in a frozen lake under the aurora](docs/showcase/crystal-harp-sanctuary/lake.png)
